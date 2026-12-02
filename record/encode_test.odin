@@ -54,8 +54,8 @@ test_crc32c_check_value :: proc(t: ^testing.T) {
 
 @(test)
 test_header_golden_and_round_trip :: proc(t: ^testing.T) {
-	want, wok := hex.decode(transmute([]u8)string(GOLDEN_HEADER))
-	testing.expect(t, wok, "golden header hex decodes")
+	want, werr := hex.decode(transmute([]u8)string(GOLDEN_HEADER))
+	testing.expect(t, werr == nil, "golden header hex decodes")
 	defer delete(want)
 
 	h := Segment_Header{version = FORMAT_VERSION, segment = 1, first_epoch = 1, first_fact_id = 1}
@@ -108,8 +108,8 @@ test_header_refusals :: proc(t: ^testing.T) {
 
 @(test)
 test_commit_golden :: proc(t: ^testing.T) {
-	want, wok := hex.decode(transmute([]u8)string(GOLDEN_COMMIT))
-	testing.expect(t, wok, "golden commit hex decodes")
+	want, werr := hex.decode(transmute([]u8)string(GOLDEN_COMMIT))
+	testing.expect(t, werr == nil, "golden commit hex decodes")
 	defer delete(want)
 
 	terms: [2]Term_Def

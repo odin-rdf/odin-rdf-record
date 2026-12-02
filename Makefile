@@ -27,7 +27,10 @@ COLL := -collection:rdf=../odin-rdf-parser
 # execute a wall-clock budget in a debug build; only the tests are guarded,
 # not the helpers, because an unused import is an error in Odin and an unused
 # procedure is not.
-PKGS := record record/ingest tests/ingest tests/readme
+# record/ingest has no tests of its own: tests/ingest tests it, and `make
+# check` vets it. From Odin dev-2026-12 `odin test` refuses a package with no
+# @(test) procedure, so it is not listed here.
+PKGS := record tests/ingest tests/readme
 
 # There is no Term_ID width matrix here, deliberately. The family's dual-width
 # convention exists because odin-rdf-store makes ID width a build-time choice
