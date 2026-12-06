@@ -21,11 +21,41 @@ package record
 
 import "core:crypto/sha2"
 
+// LOG_FORMAT_VERSION is the version of the on-disk log format: the
+// u32 at offset 8 of every segment header (log.md par. 3). The writer
+// stamps it on each segment it opens, and the open path accepts that
+// number and no other — `verify`, `log_read` and `store_open` answer
+// `.Bad_Header` for a segment carrying any other version, and nothing
+// migrates a log from one version to the next (log.md par. 10).
+//
+// The rule is the contract: this number is raised exactly when bytes a
+// writer puts on disk change meaning, or a reader stops accepting bytes
+// it accepted — anywhere in the segment header, the record framing, the
+// record bodies with the term encoding inside them, or the hash chain
+// (log.md par. 3-6). It is never raised for a release that changes
+// neither: an API, CLI, test or performance release leaves it where it
+// was, whatever its tag says.
+//
+// So it, and not the release tag, is what an application keeping stores
+// across library releases compares against the version its stores were
+// written at. Equal means this build reads them as they stand; different
+// means it refuses them, and the application refuses or migrates the
+// store before `store_open` meets it. Checked at build time —
+// `#assert(record.LOG_FORMAT_VERSION == 2)` beside the pin — a pin bump
+// that changes the format fails the build instead of the first open.
+//
+// The startup environment note's payload (log.md par. 5.5) is under this
+// number only through its `format` key, which states this number and is
+// held to it at compile time (boot.odin). The rest of the payload is
+// bytes no reader interprets: the open path compares it with the last
+// note byte for byte, the independent verifier only chains it, and
+// `log_read` hands it over as bytes. A change to it writes one new note
+// at the next boot and changes nothing any reader accepts.
+LOG_FORMAT_VERSION :: 2
+
 // The fixed shape of the format (log.md par. 3, par. 4).
 @(private)
 MAGIC :: "RDFLOG\x00\x00"
-@(private)
-FORMAT_VERSION :: 2
 @(private)
 HEADER_SIZE :: 64
 HASH_SIZE :: 32
@@ -271,7 +301,7 @@ header_decode :: proc(src: []byte) -> (h: Segment_Header, err: Decode_Error) {
 		return {}, .Bad_Checksum
 	}
 	h.version = get_u32(src[8:])
-	if h.version != FORMAT_VERSION {
+	if h.version != LOG_FORMAT_VERSION {
 		return {}, .Bad_Version
 	}
 	h.segment = get_u32(src[12:])

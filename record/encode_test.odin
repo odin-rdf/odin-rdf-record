@@ -58,14 +58,14 @@ test_header_golden_and_round_trip :: proc(t: ^testing.T) {
 	testing.expect(t, werr == nil, "golden header hex decodes")
 	defer delete(want)
 
-	h := Segment_Header{version = FORMAT_VERSION, segment = 1, first_epoch = 1, first_fact_id = 1}
+	h := Segment_Header{version = LOG_FORMAT_VERSION, segment = 1, first_epoch = 1, first_fact_id = 1}
 	dst: [HEADER_SIZE]u8
 	header_encode(h, &dst)
 	testing.expect(t, string(dst[:]) == string(want), "header bytes match the independent encoding")
 
 	got, err := header_decode(dst[:])
 	testing.expect_value(t, err, Decode_Error.None)
-	testing.expect_value(t, got.version, u32(FORMAT_VERSION))
+	testing.expect_value(t, got.version, u32(LOG_FORMAT_VERSION))
 	testing.expect_value(t, got.segment, u32(1))
 	testing.expect_value(t, got.first_epoch, u64(1))
 	testing.expect_value(t, got.first_fact_id, u32(1))
@@ -74,7 +74,7 @@ test_header_golden_and_round_trip :: proc(t: ^testing.T) {
 
 @(test)
 test_header_refusals :: proc(t: ^testing.T) {
-	h := Segment_Header{version = FORMAT_VERSION, segment = 3, first_epoch = 9, first_fact_id = 4}
+	h := Segment_Header{version = LOG_FORMAT_VERSION, segment = 3, first_epoch = 9, first_fact_id = 4}
 	dst: [HEADER_SIZE]u8
 	header_encode(h, &dst)
 
@@ -93,8 +93,8 @@ test_header_refusals :: proc(t: ^testing.T) {
 
 	// A wrong version with a valid CRC: re-encode one past the format's
 	// own. Version 2 stopped being a future version when RECORD-A-0007
-	// bumped FORMAT_VERSION to it.
-	header_encode(Segment_Header{version = FORMAT_VERSION + 1, segment = 3, first_epoch = 9, first_fact_id = 4}, &dst)
+	// bumped LOG_FORMAT_VERSION to it.
+	header_encode(Segment_Header{version = LOG_FORMAT_VERSION + 1, segment = 3, first_epoch = 9, first_fact_id = 4}, &dst)
 	_, err = header_decode(dst[:])
 	testing.expect_value(t, err, Decode_Error.Bad_Version)
 

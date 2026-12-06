@@ -10,8 +10,10 @@
 # Every other line is one exported name, sorted.
 #
 # 292 top-level declarations, 73 exported (74 since RECORD-T-0044:
-# `snapshot_history`, api.md par. 12.6, built at a consumer's asking). **Every
-# name below is API.** Typing
+# `snapshot_history`, api.md par. 12.6, built at a consumer's asking; 75
+# since `LOG_FORMAT_VERSION`, the log format's version, exported so an
+# application can tell a release that changes the format from one that
+# does not -- log.md par. 3). **Every name below is API.** Typing
 # `record.` offers what a consumer should use and nothing else -- a completion
 # list is an interface, and no file the LSP does not read can fix it.
 #
@@ -62,6 +64,7 @@ Graph_Scope
 HASH_SIZE
 INLINE_LEXICAL_MAX
 LIVE_EPOCH
+LOG_FORMAT_VERSION
 Load_Error
 Log_Consumer
 MATCH_DEFAULT_GRAPH

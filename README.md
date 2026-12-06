@@ -122,6 +122,18 @@ inserting during replay was measured at 13× the cost. Not a format change;
 neither engine changed a line. `RECORD-A-0012` records the decision and
 `record/btree_bench_test.odin` the numbers.
 
+**Unreleased on `main` (proposed `v0.11.0`) — `LOG_FORMAT_VERSION` is public.**
+The log format's version, `2`, was a private constant beside the format's
+magic; it is exported now, so an application can tell a release that changes
+what is on disk from one that does not without reading release notes — the tag
+moves for both. Its rule is its contract: it is raised **exactly when bytes a
+writer puts on disk change meaning, or a reader stops accepting bytes it
+accepted** (the segment header, the framing, the record bodies, the hash chain —
+`log.md` §§3–6), and **never for a release that changes neither**. Not a format
+change: the constant is the same `2`, a `v0.10.1` store reads and writes
+identically, and the exported surface grows by this one name. See
+[Keeping stores across releases](#keeping-stores-across-releases).
+
 ## Position in the family
 
 > **Amended 2026-08-20 (RECORD-I-0003).** The paragraph and table below
@@ -243,6 +255,25 @@ commit number) — all `u32` underneath. `Pattern`, `Quad` and `Fact` carry
 `Term_ID`s; `scan_next` yields and `snapshot_fact` takes a `Fact_ID`; `store_at`
 and `Snapshot.epoch` are `Epoch`. A fact id where a term id goes does not
 compile; a conversion is spelled out where one is meant.
+
+## Keeping stores across releases
+
+A build reads the log format it writes and no other: `verify`, `log_read` and
+`store_open` refuse a segment whose header carries another version, and nothing
+migrates a log between versions. The version is `LOG_FORMAT_VERSION`, and it
+moves only when the format does — exactly when bytes a writer puts on disk
+change meaning, or a reader stops accepting bytes it accepted; never for a
+release that changes neither, whatever its tag. An application that keeps
+stores across library releases holds it beside its pin (compiled in
+[`tests/readme`](tests/readme)):
+
+```odin
+#assert(rec.LOG_FORMAT_VERSION == 2, "the record's log format moved: refuse or migrate stores written at 2 before bumping")
+```
+
+so that a pin bump which changes the format fails the build rather than the
+first open of a store an older build wrote. The rule is stated with the field
+it governs, in [`log.md`](doc/design/log.md) §3.
 
 ## License
 

@@ -319,7 +319,7 @@ mut_wrong_first_fact :: proc(segs: [][dynamic]u8) {
 mut_future_version :: proc(segs: [][dynamic]u8) {
 	seg := &segs[len(segs)-1]
 	resize(seg, HEADER_SIZE)
-	reencode_header(seg, proc(h: ^Segment_Header) {h.version = FORMAT_VERSION + 1})
+	reencode_header(seg, proc(h: ^Segment_Header) {h.version = LOG_FORMAT_VERSION + 1})
 }
 
 @(private = "file")

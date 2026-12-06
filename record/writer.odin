@@ -415,7 +415,7 @@ open_segment :: proc(w: ^Writer) -> Writer_Error {
 	header: [HEADER_SIZE]u8
 	header_encode(
 		Segment_Header{
-			version = FORMAT_VERSION,
+			version = LOG_FORMAT_VERSION,
 			segment = w.seg_no,
 			first_epoch = w.prev_epoch + 1,
 			first_fact_id = w.fact_count,

@@ -81,7 +81,7 @@ throughout the format, matching `architecture.md`'s convention.
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 8 | magic, ASCII `RDFLOG\x00\x00` |
-| 8 | 4 | format version, currently 1 |
+| 8 | 4 | format version, currently 2 (`LOG_FORMAT_VERSION`) |
 | 12 | 4 | segment number |
 | 16 | 8 | first epoch in this segment |
 | 24 | 4 | first fact ID in this segment (§5.3), `u32` to match `FactID` |
@@ -115,6 +115,31 @@ segment 1, but that walk is a hash comparison per segment, not per record.
 
 The first fact ID is a replay convenience: it lets a verifier or a partial reader
 assign stable fact IDs (§5.3) without counting from the beginning of time.
+
+**When the format version moves.** *(Amended 2026-12-06: the rule, stated
+where the field is. The table read "currently 1" from 2026-08-25, when the
+format became 2 (`RECORD-A-0007`, §10), until this amendment.)* The version at
+offset 8 is raised **exactly when bytes a writer puts on disk change meaning,
+or a reader stops accepting bytes it accepted** — anywhere in this header, the
+framing (§4), the record bodies and the term encoding inside them (§5), or the
+hash chain (§6) — and **never for a release that changes neither**. An API, a
+tool, a test suite or a performance change leaves it where it was, whatever the
+release tag says; that is what makes it, and not the tag, the thing an
+application compares when it must know whether a store an older build wrote is
+still readable. A reader accepts its own version and no other (§10's amendment),
+so once the version moves each build refuses the other's logs, and nothing
+migrates them.
+
+The implementation exports the number as `LOG_FORMAT_VERSION`
+(`record/encode.odin`) — the private `FORMAT_VERSION` that the amendments in
+§5.5 and §10 name, renamed when it became public — with this rule as its
+contract, so an application can
+hold it at build time — `#assert(record.LOG_FORMAT_VERSION == 2)` beside its pin
+of this library — and a pin bump that changes the format fails that build
+instead of the first open of a deployed store. The environment note's payload
+(§5.5) is under it only through its `format` key, which states it: no reader
+interprets the rest of the payload, so a change to it writes one new note at the
+next boot and no reader refuses anything.
 
 ---
 
@@ -447,7 +472,7 @@ Records the software environment: store format version, reasoner version, the OW
 startup when any of it differs from the last such record.
 
 *Amended 2026-08-20 (RECORD-T-0011): the v1 payload is
-`{"format":F,"derived":"none"}`, where `F` is §2's header version — the format
+`{"format":F,"derived":"none"}`, where `F` is §3's header version — the format
 version this writer speaks — and the
 RECORD-A-0002 derived-facts regime (no reasoner exists, derived facts are not
 logged), so the first record after any store's header makes the log

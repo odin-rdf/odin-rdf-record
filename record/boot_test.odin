@@ -5,6 +5,8 @@ import "core:slice"
 import "core:strings"
 import "core:testing"
 
+import "rdf:rdf"
+
 // Boot's tests (RECORD-T-0011). The resume path's dangerous bug is a
 // chain-valid record written from slightly wrong state — a fact id off
 // by one survives verification, because fact ids are not chained — so
@@ -118,6 +120,64 @@ test_boot_fresh_and_note :: proc(t: ^testing.T) {
 	r, _, verr := verify("store", ofs_ops(&fs))
 	testing.expect_value(t, verr, Open_Error.None)
 	testing.expect_value(t, r.last_epoch, u64(2))
+}
+
+// LOG_FORMAT_VERSION is exported as the statement of what the writer
+// puts on disk, so it is held to the bytes: the u32 at offset 8 of
+// every segment, read big-endian where log.md par. 3 places it. Not
+// through header_decode, which accepts the one version equal to this
+// same constant and so cannot tell a writer and a constant that moved
+// together from ones that did not. Every way a segment comes to exist
+// is covered — segment 1 at creation, the rest at rotation, before and
+// after a restart — through the path an application takes, store_open
+// and apply. The bytes are read after each life, before the next open,
+// so a writer stamping another number is named here rather than only
+// refused by the reopen.
+@(test)
+test_log_format_version_is_the_header_version :: proc(t: ^testing.T) {
+	fs: Mem_FS
+	defer mem_fs_destroy(&fs)
+
+	check_headers :: proc(t: ^testing.T, fs: ^Mem_FS) -> (segments: int) {
+		for f in fs.files {
+			if !strings.has_suffix(f.name, ".rlog") {
+				continue
+			}
+			segments += 1
+			b := f.data[:]
+			if !testing.expectf(t, len(b) >= HEADER_SIZE && string(b[0:8]) == "RDFLOG\x00\x00", "%s begins with a header", f.name) {
+				continue
+			}
+			version := u32(b[8]) << 24 | u32(b[9]) << 16 | u32(b[10]) << 8 | u32(b[11])
+			testing.expectf(t, version == LOG_FORMAT_VERSION, "%s: header version %d, LOG_FORMAT_VERSION %d", f.name, version, LOG_FORMAT_VERSION)
+		}
+		return
+	}
+
+	name: [32]byte
+	next := 0
+	after: [2]int
+	for life in 0 ..< 2 {
+		s: Store
+		_, err, lerr, werr := store_open(&s, "store", mem_file_ops(&fs), target_size = 200)
+		testing.expect_value(t, err, Open_Error.None)
+		testing.expect_value(t, lerr, Load_Error.None)
+		testing.expect_value(t, werr, Writer_Error.None)
+		if err != .None || lerr != .None || werr != .None {
+			return
+		}
+		for _ in 0 ..< 4 {
+			subj := fmt.bprintf(name[:], "http://ex/s%d", next)
+			next += 1
+			ops := [1]Op{{kind = .Assert, quad = {triple = {rdf.IRI(subj), rdf.IRI("http://ex/p"), rdf.IRI("http://ex/o")}}}}
+			_, _, aerr := apply(&s, {ops = ops[:]})
+			testing.expect_value(t, aerr, Apply_Error{})
+		}
+		store_close(&s)
+		after[life] = check_headers(t, &fs)
+	}
+	testing.expect(t, after[0] >= 2, "the first life rotated")
+	testing.expect(t, after[1] > after[0], "the second life, a resumed writer, rotated too")
 }
 
 @(test)

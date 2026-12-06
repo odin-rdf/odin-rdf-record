@@ -13,6 +13,10 @@ SOURCE :: `
 ex:alice a ex:Person ; ex:name "Alice"@en .
 `
 
+// The README's "Keeping stores across releases" check, verbatim: an
+// application's build-time hold on the log format it keeps stores in.
+#assert(rec.LOG_FORMAT_VERSION == 2, "the record's log format moved: refuse or migrate stores written at 2 before bumping")
+
 @(test)
 readme_example :: proc(t: ^testing.T) {
 	// --- the README example, verbatim from here ---
