@@ -122,8 +122,8 @@ inserting during replay was measured at 13× the cost. Not a format change;
 neither engine changed a line. `RECORD-A-0012` records the decision and
 `record/btree_bench_test.odin` the numbers.
 
-**Unreleased on `main` (proposed `v0.11.0`) — `LOG_FORMAT_VERSION` is public,
-and a store of another version is not reported as damaged.**
+**2026-12-06 — `v0.11.0`: `LOG_FORMAT_VERSION` is public, and a store of
+another version is not reported as damaged.**
 The log format's version, `2`, was a private constant beside the format's
 magic; it is exported now, so an application can tell a release that changes
 what is on disk from one that does not without reading release notes — the tag
@@ -178,7 +178,7 @@ consuming it is future work tracked on their side.
 ```
 record/         the package: log, replay, resident store, snapshot API, apply
 record/ingest/  opt-in: parsed Turtle/N-Triples/TriG/N-Quads documents → []Op
-tool/           the record CLI: verify, dump, head — the auditor's read surface
+tool/           rdfrecord, the CLI: verify, dump, head, stats — the auditor's read surface
 doc/design/     the founding documents (the spec; see doc/design/README.md)
 .metis/         vision, ADRs, initiatives — the why behind the contracts
 ```
