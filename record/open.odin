@@ -36,6 +36,17 @@ package record
 // converts it into the repair); everything else halts, because it is
 // evidence of corruption or tampering that truncation would destroy.
 //
+// Version_Mismatch is the one halting verdict that is not evidence of
+// damage: a segment whose header is sound — magic and CRC as log.md
+// par. 3 keeps them in every version — but carries a format version
+// other than LOG_FORMAT_VERSION. It was written by a build of another
+// format, so the answer is to migrate the store or open it with that
+// build, not to restore it; Verify_Result.version holds the version
+// found and .segments the segment that carries it. A damaged header is
+// .Bad_Header whatever its version field reads, and a store of several
+// versions is refused at its first segment of another one: nothing
+// before it is opened on its own.
+//
 // The members below Torn are replay's alone (RECORD-T-0004): they
 // judge what the records *say*, not whether the bytes were altered,
 // and verify never returns them — a log can carry a perfect chain
@@ -46,7 +57,8 @@ Open_Error :: enum {
 	No_Store,           // segment 000001.rlog is absent — nothing to open
 	IO_Read,            // a segment exists but could not be read
 	IO_Recover,         // recover could not truncate or remove
-	Bad_Header,         // a header that fails to decode, or disagrees with the walk
+	Bad_Header,         // a damaged header, or one that disagrees with the walk
+	Version_Mismatch,   // a sound header of another log format version (log.md par. 3)
 	Base_Hash_Mismatch, // a base hash that is not the previous segment's head
 	Corrupt,            // a damaged or unknown record outside the one recoverable position
 	Chain_Broken,       // a prev_hash or hash that does not verify (log.md par. 6)
@@ -87,7 +99,9 @@ Tear :: struct {
 // resuming the writer needs (RECORD-T-0004). When a tear is reported,
 // every field describes the log as recovery would leave it. On a
 // halting error the fields hold whatever the walk had reached and mean
-// nothing more than that.
+// nothing more than that — except on .Version_Mismatch, where
+// `segments` names the segment refused and `version` the format
+// version its header carries.
 Verify_Result :: struct {
 	head:         [HASH_SIZE]u8, // hash of the last chained record; zero if none
 	last_epoch:   u64,
@@ -97,6 +111,7 @@ Verify_Result :: struct {
 	tail_size:    int, // durable bytes in the tail segment
 	tail_records: u64, // epoch commits in the tail segment (seal bookkeeping)
 	tail_sealed:  bool, // the tail segment's last record is a seal
+	version:      u32,  // the format version of the last header read: LOG_FORMAT_VERSION, or on .Version_Mismatch the one refused; 0 if none was read
 }
 
 // verify is log.md par. 6's one sequential pass, strictly read-only:
@@ -268,19 +283,26 @@ walk_segment :: proc(
 	err: Open_Error,
 ) {
 	hdr, herr := header_decode(data)
+	if herr == .Bad_Version {
+		// A sound header of another format: neither damage nor a husk,
+		// and nothing after its version is this reader's to interpret —
+		// not the positional fields, not the base hash, not the records.
+		// It halts in any position, and recovery removes nothing.
+		r.version = hdr.version
+		return size, records, sealed, tear, .Version_Mismatch
+	}
 	if herr != .None {
 		// The rotation-crash husk: the final segment's 64 header bytes
 		// never became durable — the file is shorter than a header, or
-		// exactly one whose magic or CRC fails. A valid header carrying
-		// an unknown version is a future format, never a husk; and a
-		// bad header with records after it cannot be a create crash,
-		// because the writer appends nothing until the header's fsync
-		// has returned.
-		if final && len(data) <= HEADER_SIZE && herr != .Bad_Version {
+		// exactly one whose magic or CRC fails. A bad header with
+		// records after it cannot be a create crash, because the writer
+		// appends nothing until the header's fsync has returned.
+		if final && len(data) <= HEADER_SIZE {
 			return size, records, sealed, Tear{segment = seg_no, kind = .Header, lost = len(data)}, .None
 		}
 		return size, records, sealed, tear, .Bad_Header
 	}
+	r.version = hdr.version
 	// The header's positional fields are redundant with the walk —
 	// which is why they are checkable, the same way the base hash is:
 	// by equality against state the chain already determines.

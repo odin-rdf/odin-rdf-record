@@ -141,6 +141,34 @@ instead of the first open of a deployed store. The environment note's payload
 interprets the rest of the payload, so a change to it writes one new note at the
 next boot and no reader refuses anything.
 
+**Another version is not damage.** *(Amended 2026-12-06. Until this amendment a
+reader answered a header of another version with the same verdict as a damaged
+one, and an application could not tell "this store was written by another
+format; migrate it" from "this store is damaged; restore it".)* The first 32
+bytes keep one frame in **every** version: the magic at offset 0, the format
+version at offset 8, and at offset 28 the CRC-32C of bytes 0..27. What bytes
+12..27 and everything after byte 31 mean is the version's own; this frame is
+what lets any reader, older or newer, judge a header it cannot otherwise read.
+So a reader classifies a segment header in this order:
+
+1. **Damaged** — shorter than the header, magic wrong, or CRC wrong. Whatever
+   the version field reads, it is unreliable: this is §7.2's husk where that
+   rule's position allows it, and otherwise a halting header error (the
+   implementation's `Bad_Header`, the independent verifier's `bad-header`).
+2. **Another version** — magic and CRC hold, the version is not the reader's.
+   The header is sound and was written by a writer of that format, so it is
+   neither damage nor a husk in any position: the reader interprets nothing
+   after the version, repairs nothing, and halts with a verdict of its own that
+   carries the segment number and the version found (`Version_Mismatch`, with
+   `Verify_Result.version` and `.segments`; `version-mismatch <segment>
+   <version>`).
+3. **Its own version** — the rest of this section, and §6's cross-checks.
+
+A log is judged segment by segment in order, so a log holding segments of more
+than one version halts at its first segment of another version, and a store
+open refuses the whole log rather than booting the part before it (§10's
+amendment of 2026-12-06).
+
 ---
 
 ## 4. Record framing
@@ -724,7 +752,8 @@ header, or exactly one that fails its magic or CRC) is the crash window between
 was sealed before this one could exist, so nothing durable is lost — and surfaces
 the removal the way it surfaces a truncation. A valid header carrying an unknown
 version is a future format, never this husk; and the same damage anywhere non-final
-halts. Relatedly, an unknown record kind under a valid CRC is never torn, in any
+halts. *(Amended 2026-12-06: "a valid header" is magic and CRC holding, and it
+halts with §3's another-version verdict, not as a damaged header.)* Relatedly, an unknown record kind under a valid CRC is never torn, in any
 position: the CRC proves the bytes were fully written, just not by our writer.
 
 ### 7.3 What is not protected
@@ -876,6 +905,17 @@ leave the live directory, where the tradeoff is different.
   > binary, which was acceptable because no v1 log exists outside this
   > repository's own regenerated test corpora. A future bump with deployed logs
   > in the world would have to revisit this bullet rather than cite it.
+  >
+  > **Amended 2026-12-06 — a log of more than one version is refused whole.**
+  > The bullet's "a bump means a new segment" pictures a log whose old segments
+  > keep their version and whose new ones carry the next. No reader here admits
+  > one: the walk halts at the first segment of another version with §3's
+  > another-version verdict, and a store open refuses the log rather than
+  > booting the segments before it, which would present a prefix of the record
+  > as the record. A reader that delivers records as it walks (the
+  > implementation's `log_read`) has delivered the segments before that one when
+  > the verdict comes, as it has before any halting verdict; the verdict is what
+  > says the delivery is not the log.
 
 ---
 

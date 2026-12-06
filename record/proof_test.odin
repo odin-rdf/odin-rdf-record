@@ -174,6 +174,8 @@ canon :: proc(r: Verify_Result, tear: Tear, err: Open_Error) -> string {
 		return "io-error"
 	case .Bad_Header:
 		return "bad-header"
+	case .Version_Mismatch:
+		return fmt.tprintf("version-mismatch %d %d", r.segments, r.version)
 	case .Base_Hash_Mismatch:
 		return "base-hash-mismatch"
 	case .Corrupt:
@@ -322,6 +324,28 @@ mut_future_version :: proc(segs: [][dynamic]u8) {
 	reencode_header(seg, proc(h: ^Segment_Header) {h.version = LOG_FORMAT_VERSION + 1})
 }
 
+// A store's first segment at the version before this one — what a
+// build of this format meets in a store an older build wrote.
+@(private = "file")
+mut_past_version :: proc(segs: [][dynamic]u8) {
+	reencode_header(&segs[0], proc(h: ^Segment_Header) {h.version = LOG_FORMAT_VERSION - 1})
+}
+
+// A middle segment of another version, its records and framing intact:
+// a log of two versions halts at the first segment of the other one,
+// sealed or not, and is never read up to it as a log.
+@(private = "file")
+mut_mixed_version :: proc(segs: [][dynamic]u8) {
+	reencode_header(&segs[1], proc(h: ^Segment_Header) {h.version = LOG_FORMAT_VERSION + 1})
+}
+
+// The version field damaged and the CRC left as it was: damage, not
+// another version, whatever the field now reads.
+@(private = "file")
+mut_version_damaged :: proc(segs: [][dynamic]u8) {
+	segs[1][11] ~= 0x01
+}
+
 @(private = "file")
 mut_husk_empty :: proc(segs: [][dynamic]u8) {
 	resize(&segs[len(segs)-1], 0)
@@ -421,7 +445,10 @@ test_cross_implementation :: proc(t: ^testing.T) {
 		{"header-wrong-segment", "bad-header", 0, mut_wrong_segment_no},
 		{"header-wrong-first-epoch", "bad-header", 0, mut_wrong_first_epoch},
 		{"header-wrong-first-fact", "bad-header", 0, mut_wrong_first_fact},
-		{"future-version-header", "bad-header", 0, mut_future_version},
+		{"future-version-header", "version-mismatch", 0, mut_future_version},
+		{"past-version-header", "version-mismatch", 0, mut_past_version},
+		{"mixed-version-middle", "version-mismatch", 0, mut_mixed_version},
+		{"header-version-damaged", "bad-header", 0, mut_version_damaged},
 		{"husk-empty", "torn-header", 0, mut_husk_empty},
 		{"husk-partial", "torn-header", 0, mut_husk_partial},
 		{"husk-garbage", "torn-header", 0, mut_husk_garbage},

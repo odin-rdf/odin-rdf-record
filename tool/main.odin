@@ -26,7 +26,10 @@
 //
 // Exit codes: 0 clean; 2 a torn tail was found (reported, untouched);
 // 1 everything else — a halting verdict, an unreadable store, a usage
-// error.
+// error. A halting verdict is named on stderr; a store written at
+// another log format version says so with the version found and the
+// segment carrying it (Version_Mismatch), because its remedy is a
+// migration, where every other halting verdict's is a restore.
 //
 // # The dump formats
 //
@@ -113,7 +116,7 @@ cmd_verify :: proc(args: []string) -> int {
 	#partial switch err {
 	case .None, .Torn:
 	case:
-		fmt.eprintf("verify: %s: %v\n", dir, err)
+		report_halt("verify", dir, r, err)
 		return 1
 	}
 	hex: [rec.HASH_SIZE * 2]u8
@@ -140,7 +143,7 @@ cmd_head :: proc(args: []string) -> int {
 	#partial switch err {
 	case .None, .Torn:
 	case:
-		fmt.eprintf("head: %s: %v\n", dir, err)
+		report_halt("head", dir, r, err)
 		return 1
 	}
 	hex: [rec.HASH_SIZE * 2]u8
@@ -160,6 +163,21 @@ cmd_head :: proc(args: []string) -> int {
 		return 2
 	}
 	return 0
+}
+
+// report_halt names a halting verdict on stderr. Version_Mismatch is
+// the one that is not damage, so it says which version the store was
+// written at and where, beside the one this build reads — the
+// difference between "migrate this store" and "restore it".
+report_halt :: proc(cmd, dir: string, r: rec.Verify_Result, err: rec.Open_Error) {
+	if err == .Version_Mismatch {
+		fmt.eprintf(
+			"%s: %s: %v: segment %06d is log format version %d; this build reads version %d\n",
+			cmd, dir, err, r.segments, r.version, rec.LOG_FORMAT_VERSION,
+		)
+		return
+	}
+	fmt.eprintf("%s: %s: %v\n", cmd, dir, err)
 }
 
 hex_hash :: proc(h: [rec.HASH_SIZE]u8, buf: []byte) -> string {
@@ -233,7 +251,7 @@ cmd_dump :: proc(args: []string) -> int {
 	mem.scratch_allocator_init(&d.attrib, 1024)
 	defer mem.scratch_allocator_destroy(&d.attrib)
 
-	_, tear, err := rec.log_read(dir, rec.posix_file_ops(), rec.Log_Consumer{
+	r, tear, err := rec.log_read(dir, rec.posix_file_ops(), rec.Log_Consumer{
 		data   = &d,
 		commit = dump_commit,
 		op     = dump_op,
@@ -260,7 +278,7 @@ cmd_dump :: proc(args: []string) -> int {
 		fmt.eprintf("dump: %s: %s\n", dir, why)
 		return 1
 	case:
-		fmt.eprintf("dump: %s: %v\n", dir, err)
+		report_halt("dump", dir, r, err)
 		return 1
 	}
 }
@@ -588,7 +606,7 @@ cmd_stats :: proc(args: []string) -> int {
 		fmt.eprintf("stats: %s: %s\n", dir, why)
 		return 1
 	case:
-		fmt.eprintf("stats: %s: %v\n", dir, err)
+		report_halt("stats", dir, r, err)
 		return 1
 	}
 

@@ -296,15 +296,27 @@ test_open_husk :: proc(t: ^testing.T) {
 	ofs_set(f2, original)
 
 	// A valid header carrying an unknown version is a future format,
-	// never a husk: it halts, and recovery removes nothing.
+	// never a husk: it halts as another version, and recovery removes
+	// nothing.
 	future: [HEADER_SIZE]u8
 	header_encode(Segment_Header{version = LOG_FORMAT_VERSION + 1, segment = 2, first_epoch = 2, first_fact_id = 1, base_hash = head}, &future)
 	ofs_set(f2, future[:])
 	removes_before := fs.removes
-	_, tearv, errv := recover("store", ofs_ops(&fs))
-	testing.expect_value(t, errv, Open_Error.Bad_Header)
+	rv, tearv, errv := recover("store", ofs_ops(&fs))
+	testing.expect_value(t, errv, Open_Error.Version_Mismatch)
+	testing.expect_value(t, rv.segments, u32(2))
+	testing.expect_value(t, rv.version, u32(LOG_FORMAT_VERSION + 1))
 	testing.expect_value(t, tearv.kind, Tear_Kind.None)
 	testing.expect_value(t, fs.removes, removes_before)
+
+	// The same 64 bytes with the version damaged and the CRC left
+	// stale are not another version: a header-sized final file that
+	// fails its CRC is the husk, whatever its version field reads.
+	future[11] ~= 0x01
+	ofs_set(f2, future[:])
+	_, teard, errd := verify("store", ofs_ops(&fs))
+	testing.expect_value(t, errd, Open_Error.Torn)
+	testing.expect_value(t, teard.kind, Tear_Kind.Header)
 	ofs_set(f2, original)
 
 	// A husk at segment 1 is a store whose creation crashed: recovery

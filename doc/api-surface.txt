@@ -13,7 +13,12 @@
 # `snapshot_history`, api.md par. 12.6, built at a consumer's asking; 75
 # since `LOG_FORMAT_VERSION`, the log format's version, exported so an
 # application can tell a release that changes the format from one that
-# does not -- log.md par. 3). **Every name below is API.** Typing
+# does not -- log.md par. 3). The same release grew two members this file
+# cannot see, since it lists names and not their members:
+# `Open_Error.Version_Mismatch`, a sound header of another log format
+# version, apart from `.Bad_Header`'s damage, and `Verify_Result.version`,
+# the version found -- both still under the names `Open_Error` and
+# `Verify_Result` below. **Every name below is API.** Typing
 # `record.` offers what a consumer should use and nothing else -- a completion
 # list is an interface, and no file the LSP does not read can fix it.
 #

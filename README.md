@@ -122,17 +122,28 @@ inserting during replay was measured at 13× the cost. Not a format change;
 neither engine changed a line. `RECORD-A-0012` records the decision and
 `record/btree_bench_test.odin` the numbers.
 
-**Unreleased on `main` (proposed `v0.11.0`) — `LOG_FORMAT_VERSION` is public.**
+**Unreleased on `main` (proposed `v0.11.0`) — `LOG_FORMAT_VERSION` is public,
+and a store of another version is not reported as damaged.**
 The log format's version, `2`, was a private constant beside the format's
 magic; it is exported now, so an application can tell a release that changes
 what is on disk from one that does not without reading release notes — the tag
 moves for both. Its rule is its contract: it is raised **exactly when bytes a
 writer puts on disk change meaning, or a reader stops accepting bytes it
 accepted** (the segment header, the framing, the record bodies, the hash chain —
-`log.md` §§3–6), and **never for a release that changes neither**. Not a format
-change: the constant is the same `2`, a `v0.10.1` store reads and writes
-identically, and the exported surface grows by this one name. See
-[Keeping stores across releases](#keeping-stores-across-releases).
+`log.md` §§3–6), and **never for a release that changes neither**. With it,
+**`Open_Error.Version_Mismatch`**: a segment whose header is sound but carries
+another version had answered `.Bad_Header`, the same as a damaged header, so an
+application could not tell "migrate this store" from "restore it", nor read the
+version it had found. `store_open`, `verify` and `log_read` now answer the new
+member for it, with the version in the new `Verify_Result.version`; a damaged
+header is still `.Bad_Header`; `rdfrecord` prints the version found and the
+independent verifier answers `version-mismatch <segment> <version>`. **An API
+change**: an exhaustive `switch` on `Open_Error` stops compiling until it
+handles `.Version_Mismatch`. Not a format change: the version is the same `2`,
+a `v0.10.1` store reads and writes identically, and the exported surface grows
+by one name, `LOG_FORMAT_VERSION`. `log.md` §3 now states which part of a
+header every version keeps, so any reader can tell another version from
+damage. See [Keeping stores across releases](#keeping-stores-across-releases).
 
 ## Position in the family
 
@@ -274,6 +285,35 @@ stores across library releases holds it beside its pin (compiled in
 so that a pin bump which changes the format fails the build rather than the
 first open of a store an older build wrote. The rule is stated with the field
 it governs, in [`log.md`](doc/design/log.md) §3.
+
+At run time, a store of another version is told apart from a damaged one.
+`store_open`, `verify` and `log_read` answer **`.Version_Mismatch`** for a
+segment whose header is sound — magic and CRC hold, the part of the header
+every version keeps — but carries another version, and **`.Bad_Header`** only
+for a header that is damaged, whatever its version field reads. A store with
+one such segment among others is refused whole, never booted up to it, and a
+refused open writes nothing. `verify` names the version found and the
+segment carrying it, in `Verify_Result.version` and `.segments`:
+
+```odin
+open_kept_store :: proc(s: ^rec.Store, dir: string, ops: rec.File_Ops) -> rec.Open_Error {
+	_, err, _, _ := rec.store_open(s, dir, ops)
+	if err == .Version_Mismatch {
+		// Sound, but written by another format: migrate it, or open it
+		// with a build of that format. Not a restore.
+		r, _, _ := rec.verify(dir, ops)
+		fmt.eprintf("%s: log format %d at segment %d; this build reads %d\n",
+			dir, r.version, r.segments, rec.LOG_FORMAT_VERSION)
+	}
+	// Bad_Header and every other halting verdict are damage: restore.
+	return err
+}
+```
+
+The `rdfrecord` CLI says the same on stderr — `Version_Mismatch: segment
+000001 is log format version 3; this build reads version 2` — exiting 1 like
+every halting verdict, and the independent verifier answers
+`version-mismatch <segment> <version>`.
 
 ## License
 

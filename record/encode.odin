@@ -25,8 +25,11 @@ import "core:crypto/sha2"
 // u32 at offset 8 of every segment header (log.md par. 3). The writer
 // stamps it on each segment it opens, and the open path accepts that
 // number and no other — `verify`, `log_read` and `store_open` answer
-// `.Bad_Header` for a segment carrying any other version, and nothing
-// migrates a log from one version to the next (log.md par. 10).
+// `.Version_Mismatch` for a segment whose header is sound but carries
+// any other version, with the version found in `Verify_Result.version`,
+// and nothing migrates a log from one version to the next (log.md
+// par. 3, par. 10). A header that is damaged is `.Bad_Header`, whatever
+// its version field reads.
 //
 // The rule is the contract: this number is raised exactly when bytes a
 // writer puts on disk change meaning, or a reader stops accepting bytes
@@ -143,7 +146,7 @@ Decode_Error :: enum {
 	Truncated,    // the body ends before its own fields say it should
 	Malformed,    // the body has bytes its own fields do not account for
 	Bad_Magic,    // a segment header that is not one
-	Bad_Version,  // a format version this reader does not speak
+	Bad_Version,  // a sound header of a format version this reader does not speak
 	Bad_Checksum, // a header CRC mismatch
 	Bad_Kind,     // a record kind this reader does not know
 	Bad_Op,       // an op kind the format does not define
@@ -286,9 +289,15 @@ header_encode :: proc(h: Segment_Header, dst: ^[HEADER_SIZE]u8) {
 	copy(dst[32:64], base[:])
 }
 
-// header_decode validates magic, version, and the CRC over bytes
-// 0..27. The base hash is returned unjudged: its check is equality
-// against the previous segment's head, which only the open path holds.
+// header_decode validates magic, the CRC over bytes 0..27, and then the
+// version, in that order: the magic and the CRC are the part of the
+// header every version keeps (log.md par. 3), so a header that passes
+// both and carries another version is that version's, sound — answered
+// .Bad_Version with `h.version` set to the version found and nothing
+// else decoded — while one that fails either is damaged, whatever its
+// version field says. The base hash is returned unjudged: its check is
+// equality against the previous segment's head, which only the open
+// path holds.
 @(private)
 header_decode :: proc(src: []byte) -> (h: Segment_Header, err: Decode_Error) {
 	if len(src) < HEADER_SIZE {
@@ -302,7 +311,7 @@ header_decode :: proc(src: []byte) -> (h: Segment_Header, err: Decode_Error) {
 	}
 	h.version = get_u32(src[8:])
 	if h.version != LOG_FORMAT_VERSION {
-		return {}, .Bad_Version
+		return {version = h.version}, .Bad_Version
 	}
 	h.segment = get_u32(src[12:])
 	h.first_epoch = get_u64(src[16:])

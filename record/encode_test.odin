@@ -95,8 +95,19 @@ test_header_refusals :: proc(t: ^testing.T) {
 	// own. Version 2 stopped being a future version when RECORD-A-0007
 	// bumped LOG_FORMAT_VERSION to it.
 	header_encode(Segment_Header{version = LOG_FORMAT_VERSION + 1, segment = 3, first_epoch = 9, first_fact_id = 4}, &dst)
-	_, err = header_decode(dst[:])
+	other: Segment_Header
+	other, err = header_decode(dst[:])
 	testing.expect_value(t, err, Decode_Error.Bad_Version)
+	// The version found is handed back, and nothing else is decoded:
+	// the fields after it are that version's to define (log.md par. 3).
+	testing.expect_value(t, other.version, u32(LOG_FORMAT_VERSION + 1))
+	testing.expect_value(t, other.segment, u32(0))
+
+	// The same header with its version field damaged and the CRC left
+	// as it was is damage, not another version: the CRC is judged first.
+	dst[11] ~= 0x01
+	_, err = header_decode(dst[:])
+	testing.expect_value(t, err, Decode_Error.Bad_Checksum)
 
 	// A corrupted base hash is NOT the header CRC's business: the check
 	// is equality against the previous head, made by the open path.

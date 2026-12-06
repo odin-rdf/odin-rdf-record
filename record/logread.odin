@@ -73,6 +73,15 @@ Log_Cursor :: struct {
 // refused. A torn tail delivers the durable prefix and says so, which
 // is the property a dump of a crashed writer's log depends on.
 //
+// A halting verdict delivers the records before the halt and nothing at
+// or after it, as `replay` does — and that holds for
+// `.Version_Mismatch` too: a log whose segment n was written at another
+// LOG_FORMAT_VERSION has its segments before n delivered, then the
+// verdict, with `r.segments` = n and `r.version` the version found. So
+// a consumer acts on what it received only once `err` is .None or
+// .Torn; the walk cannot know a later segment's version before it gets
+// there without reading every segment twice.
+//
 // The dictionary is accumulated in `allocator` and freed before
 // returning; a log's terms are bounded by the log, not by the caller.
 log_read :: proc(

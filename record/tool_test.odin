@@ -338,3 +338,84 @@ classes: 2 (rdf:type objects)
 	delete(out)
 	delete(err_out)
 }
+
+// A store written at another log format version is reported as such by
+// every subcommand — the version found, the segment carrying it, the
+// version this build reads — and a header whose version field is
+// damaged is still Bad_Header (log.md par. 3). Its own directory, since
+// the suite's tests run in parallel.
+@(private = "file")
+VDIR :: "build/tool-version-test"
+
+@(test)
+test_tool_version :: proc(t: ^testing.T) {
+	if !os.exists(BIN) {
+		log.warnf("%s is absent — `make tool` builds it; skipping the CLI version test", BIN)
+		return
+	}
+	os.make_directory(VDIR)
+	os.remove(VDIR + "/000001.rlog")
+	os.remove(VDIR + "/HEAD")
+
+	{
+		w, err := writer_create(VDIR, posix_file_ops())
+		defer writer_destroy(&w)
+		testing.expect_value(t, err, Writer_Error.None)
+		terms := [3]Term_Def{
+			{id = 1, enc = transmute([]u8)string("\x01http://example.org/s")},
+			{id = 2, enc = transmute([]u8)string("\x01http://example.org/p")},
+			{id = 3, enc = transmute([]u8)string("\x01http://example.org/o")},
+		}
+		ops := [1]Fact_Op{{op = .Assert, s = 1, p = 2, o = 3, g = DEFAULT_GRAPH}}
+		testing.expect_value(
+			t,
+			writer_commit(&w, {epoch = 1, wall = WALL, terms = terms[:], ops = ops[:]}),
+			Writer_Error.None,
+		)
+	}
+
+	path := VDIR + "/000001.rlog"
+	data, rerr := os.read_entire_file_from_path(path, context.allocator)
+	if !testing.expect(t, rerr == nil, "the segment reads") {
+		return
+	}
+	defer delete(data)
+	original := make([]u8, len(data))
+	defer delete(original)
+	copy(original, data)
+
+	// Re-encoded at the next version, CRC made good.
+	hdr, herr := header_decode(data)
+	testing.expect_value(t, herr, Decode_Error.None)
+	hdr.version = LOG_FORMAT_VERSION + 1
+	enc: [HEADER_SIZE]u8
+	header_encode(hdr, &enc)
+	copy(data[:HEADER_SIZE], enc[:])
+	testing.expect(t, os.write_entire_file(path, data) == nil, "the segment writes")
+
+	for cmd in ([]string{"verify", "head", "dump", "stats"}) {
+		code, out, err_out := run(t, BIN, cmd, VDIR)
+		testing.expectf(t, code == 1, "%s: exit %d on another version, want 1", cmd, code)
+		want := fmt.tprintf(
+			"%s: %s: Version_Mismatch: segment 000001 is log format version %d; this build reads version %d\n",
+			cmd, VDIR, LOG_FORMAT_VERSION + 1, LOG_FORMAT_VERSION,
+		)
+		testing.expectf(t, err_out == want, "%s: stderr %q, want %q", cmd, err_out, want)
+		testing.expectf(t, out == "", "%s: printed %q on another version", cmd, out)
+		delete(out)
+		delete(err_out)
+	}
+
+	// The version field damaged, the CRC left as it was: damage.
+	copy(data, original)
+	data[11] ~= 0x01
+	testing.expect(t, os.write_entire_file(path, data) == nil, "the segment writes")
+	for cmd in ([]string{"verify", "head", "dump", "stats"}) {
+		code, out, err_out := run(t, BIN, cmd, VDIR)
+		testing.expectf(t, code == 1, "%s: exit %d on a damaged header, want 1", cmd, code)
+		want := fmt.tprintf("%s: %s: Bad_Header\n", cmd, VDIR)
+		testing.expectf(t, err_out == want, "%s: stderr %q, want %q", cmd, err_out, want)
+		delete(out)
+		delete(err_out)
+	}
+}

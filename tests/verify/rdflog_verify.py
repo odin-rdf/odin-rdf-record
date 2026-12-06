@@ -19,13 +19,17 @@ Output, one line on stdout:
     clean <head-hex> <last-epoch>
     torn-tail <segment> <offset> <head-hex> <last-epoch>
     torn-header <segment> 0 <head-hex> <last-epoch>
+    version-mismatch <segment> <version>
     <verdict>                       -- a halting verdict, one word
 
 where a halting verdict is one of: no-store, io-error, bad-header,
 base-hash-mismatch, corrupt, chain-broken, epoch-gap. For the torn
 verdicts, head and epoch describe the log as recovery would leave it
-(§7.2); this verifier repairs nothing. Exit code: 0 clean, 2 torn,
-1 halt — the same contract as the Odin tool, so harnesses can compare.
+(§7.2); this verifier repairs nothing. version-mismatch is §3's sound
+header of another format version — the segment carrying it and the
+version it carries — and halts like the one-word verdicts, but it is not
+damage: bad-header is. Exit code: 0 clean, 2 torn, 1 halt — the same
+contract as the Odin tool, so harnesses can compare.
 """
 
 import hashlib
@@ -112,11 +116,14 @@ class Verifier:
         (amendment: a final segment whose header never became durable)."""
         short = len(data) < HEADER_SIZE
         bad = short or data[0:8] != MAGIC or be32(data, 28) != crc32c(data[0:28])
-        version_only = (
-            not bad and be32(data, 8) != VERSION
-        )  # a valid header of a future format: never a husk
-        if bad or version_only:
-            if final and len(data) <= HEADER_SIZE and not version_only:
+        if not bad and be32(data, 8) != VERSION:
+            # §3 amended: magic and CRC are what every version keeps, so
+            # this is a sound header of another format — not damage and
+            # never a husk (§7.2), and nothing after the version is ours
+            # to read. It halts in any position.
+            raise Halt("version-mismatch %d %d" % (seg_no, be32(data, 8)))
+        if bad:
+            if final and len(data) <= HEADER_SIZE:
                 return "husk"
             raise Halt("bad-header")
         if be32(data, 12) != seg_no:

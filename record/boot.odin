@@ -74,6 +74,16 @@ when LOG_FORMAT_VERSION == 2 {
 // with a non-None tear.kind means the repair was applied and the boot
 // continued — the caller logs it, alerts on it, and counts it.
 //
+// `.Version_Mismatch` is the one refusal that is not damage: a segment
+// whose header is sound but was written at another LOG_FORMAT_VERSION.
+// Nothing is repaired, written or opened — a store with one such
+// segment among others is refused whole, never booted up to it — and
+// the store is left as it was for the application to migrate, or to
+// open with a build of that format. `verify` on the same directory
+// names the version found (`Verify_Result.version`) and the segment
+// carrying it, at the cost of the walk up to that segment. Every other
+// halting `err` is evidence of damage or tampering.
+//
 // The startup environment note (log.md par. 7.1): after the writer is
 // up, the current environment (ENV_NOTE_V1) is compared byte-for-byte
 // against the last note replay delivered, and appended — durably, and
