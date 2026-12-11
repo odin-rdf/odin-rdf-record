@@ -145,6 +145,19 @@ by one name, `LOG_FORMAT_VERSION`. `log.md` §3 now states which part of a
 header every version keeps, so any reader can tell another version from
 damage. See [Keeping stores across releases](#keeping-stores-across-releases).
 
+**2026-12-11 — `v0.12.0`: `mem_fs_clone`, an independent copy of a memory
+seam.**
+A store written and validated once over a `Mem_FS` can now be opened many
+times over copies of its files: `mem_fs_clone` returns a `Mem_FS` holding every
+file at the same slot with the same name and bytes, a removed file's blank slot
+kept blank, so a handle names the same file in both and a store over the copy
+reads the same epochs, term ids and facts. Afterwards the two share nothing.
+What it is for is seeding once and opening many — a test suite that would
+otherwise validate the same seed for every test, or reimplement `File_Ops` to
+copy one. The allocator rule `Mem_FS` already followed is now stated on it.
+Not a format change: `LOG_FORMAT_VERSION` stays `2`, and the exported surface
+grows by one name.
+
 ## Position in the family
 
 > **Amended 2026-08-20 (RECORD-I-0003).** The paragraph and table below
