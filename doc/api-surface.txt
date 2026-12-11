@@ -18,7 +18,9 @@
 # `Open_Error.Version_Mismatch`, a sound header of another log format
 # version, apart from `.Bad_Header`'s damage, and `Verify_Result.version`,
 # the version found -- both still under the names `Open_Error` and
-# `Verify_Result` below. **Every name below is API.** Typing
+# `Verify_Result` below. 76 since `mem_fs_clone`, an independent copy of a
+# `Mem_FS`, so that a consumer's suite seeds a store once and opens a clone
+# of its files per test. **Every name below is API.** Typing
 # `record.` offers what a consumer should use and nothing else -- a completion
 # list is an interface, and no file the LSP does not read can fix it.
 #
@@ -100,6 +102,7 @@ Writer_Error
 apply
 log_read
 mem_file_ops
+mem_fs_clone
 mem_fs_destroy
 order_key
 posix_file_ops

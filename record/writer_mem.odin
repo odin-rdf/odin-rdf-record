@@ -17,7 +17,8 @@ import "base:runtime"
 import "core:strings"
 
 // Mem_File is one file: its path as the writer named it, and its
-// bytes. Public so a caller can flush or inspect a store's files.
+// bytes. Private, Mem_FS being an opaque handle (doc/api-surface.txt):
+// a caller reads a file through mem_file_ops' read.
 @(private)
 Mem_File :: struct {
 	name: string, // cloned; owned by the Mem_FS
@@ -27,6 +28,13 @@ Mem_File :: struct {
 // Mem_FS is the filesystem: a flat list of files — paths are opaque
 // names, directories do not exist — with handles being 1-based
 // indices into it. Zero value ready; release with mem_fs_destroy.
+//
+// It takes no allocator: every file, name and byte is allocated from
+// the context allocator in force when the File_Ops are called (that
+// is, under the caller of store_open and apply), and mem_fs_destroy
+// frees under the context allocator in force when it is called. So a
+// Mem_FS lives under one allocator from its first write to its
+// destroy, and mem_fs_clone's copy under the one in force at the clone.
 Mem_FS :: struct {
 	files: [dynamic]Mem_File,
 }
@@ -58,6 +66,38 @@ mem_fs_destroy :: proc(fs: ^Mem_FS) {
 	}
 	delete(fs.files)
 	fs^ = {}
+}
+
+// mem_fs_clone returns an independent copy of `fs`: every file at the
+// same slot with the same name and the same bytes, and every removed
+// file's blank slot kept blank, so a handle names the same file in the
+// copy as in `fs` and a store opened over the copy reads exactly what
+// one opened over `fs` would — the same epochs, the same term ids, the
+// same facts. What it is for is seeding once and opening many: write
+// and validate a store over one Mem_FS, then give each test its own
+// clone of the files instead of seeding again.
+//
+// It only reads `fs`, so no store over `fs` may write while it runs;
+// one may stay open, idle. Afterwards the two share nothing: writes
+// through either are not seen by the other, and each is released with
+// its own mem_fs_destroy. A store opened over the copy opens handles
+// of its own, and since the slots are kept they are the numbers a
+// store over `fs` holds or would be given. The copy is allocated from
+// the context allocator, under the rule stated on Mem_FS.
+mem_fs_clone :: proc(fs: ^Mem_FS) -> (copy_fs: Mem_FS) {
+	copy_fs.files = make([dynamic]Mem_File, 0, len(fs.files))
+	for f in fs.files {
+		c: Mem_File // a removed file's slot, no name and no bytes, stays so
+		if len(f.name) > 0 {
+			c.name = strings.clone(f.name)
+		}
+		if len(f.data) > 0 {
+			c.data = make([dynamic]u8, len(f.data))
+			copy(c.data[:], f.data[:])
+		}
+		append(&copy_fs.files, c)
+	}
+	return copy_fs
 }
 
 @(private = "file")
