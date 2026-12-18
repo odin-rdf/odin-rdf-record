@@ -53,23 +53,28 @@ concurrency:
 jobs:
   test:
     strategy:
-      # One platform failing should not hide the other's results.
+      # One runner today; fail-fast stays off so that a leg added later
+      # cannot hide another's results.
       fail-fast: false
       matrix:
-        # **Two runners, where the siblings run three.** This repository is
-        # POSIX only by design, one of its two recorded departures from family
-        # convention: Linux is the production environment, darwin is
-        # development (F_FULLFSYNC with an fsync fallback), and there is no
-        # Windows `File_Ops`. odin-rdf-shacl and odin-rdf-sparql can run a
-        # Windows leg because they only ever open a store over the
-        # platform-free memory seam; this repository's own suites do not have
-        # that option — `proof_test`, `scale_test` and `tool_test` drive real
-        # files through `posix_file_ops`, which is `#+build linux, darwin`.
+        # **One runner, Linux.** This repository is POSIX only by design, one
+        # of its two recorded departures from family convention: Linux is the
+        # production environment, darwin is development (F_FULLFSYNC with an
+        # fsync fallback), and there is no Windows `File_Ops` — `proof_test`,
+        # `scale_test` and `tool_test` drive real files through
+        # `posix_file_ops`, which is `#+build linux, darwin` (RECORD-A-0011).
+        #
+        # macOS ran here too until 2026-12-18, when the owner decided the
+        # family runs no macOS CI: a macOS runner bills about ten times a
+        # Linux one. darwin is still supported; what CI no longer exercises
+        # is its sync path (F_FULLFSYNC and the fallback), which only a run
+        # on darwin reaches.
+        # 2026-12-18: darwin is covered by maintainers' local `make test`, not CI.
         #
         # There is no `Term_ID` width matrix either, the other departure: both
         # widths are fixed by design because the inline encoding is frozen at
-        # first write, so `make test` runs once per runner.
-        os: [ubuntu-latest, macos-latest]
+        # first write, so `make test` runs once.
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
 
     steps:
