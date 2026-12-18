@@ -66,10 +66,18 @@ jobs:
         #
         # macOS ran here too until 2026-12-18, when the owner decided the
         # family runs no macOS CI: a macOS runner bills about ten times a
-        # Linux one. darwin is still supported; what CI no longer exercises
-        # is its sync path (F_FULLFSYNC and the fallback), which only a run
-        # on darwin reaches.
-        # 2026-12-18: darwin is covered by maintainers' local `make test`, not CI.
+        # Linux one. darwin is still supported, and split in two:
+        #
+        # - **Compiled here.** The "Type-check every target" step below
+        #   checks every package, the test suites and the CLI for darwin
+        #   and Linux on arm64 and amd64, so the `when ODIN_OS == .Darwin`
+        #   branch of `posix_sync` (F_FULLFSYNC, with its fsync fallback)
+        #   and every `#+build linux, darwin` file are compiled for darwin
+        #   on every run, as odin-rdf-kv does.
+        # - **Run only by maintainers' local `make test` on a Mac.** Nothing
+        #   here executes darwin code: whether F_FULLFSYNC is accepted or
+        #   the fallback taken, and `writer_posix_test`, `proof_test`,
+        #   `scale_test` and `tool_test` against a real APFS directory.
         #
         # There is no `Term_ID` width matrix either, the other departure: both
         # widths are fixed by design because the inline encoding is frozen at
@@ -126,7 +134,7 @@ jobs:
       # over, so it is asserted rather than assumed. `make test` runs
       # `tests/verify/rdflog_verify.py`, the independent verifier written from
       # `log.md` alone, which agrees with the Odin verifier verdict for verdict
-      # over a 29-case fault corpus — the proof layer is not optional here.
+      # over a 32-case fault corpus — the proof layer is not optional here.
       # `make check` ends in `make api`, which runs `tests/api/api_surface.py`.
       # Both are stdlib only; the *library* still has no external dependency
       # beyond the parser.
@@ -140,6 +148,28 @@ jobs:
       - name: Vet every package and check the public surface
         working-directory: odin-rdf-record
         run: make check
+
+      # Compile, don't run: every package `make check` vets, plus
+      # record/ingest by name, for every supported target, at both the
+      # ordinary and the RECORD_SCALE build (the one `-define` CI exercises;
+      # there is no Term_ID width to vary). The runner is Linux, so without
+      # this the darwin side of `posix_sync` would never be compiled in CI.
+      # `odin check` links nothing, and this repository links no native
+      # library, so every target checks from one runner. Windows is not a
+      # target: package `record` does not compile there by decision
+      # (RECORD-A-0011).
+      - name: Type-check every target
+        working-directory: odin-rdf-record
+        run: |
+          COLL=-collection:rdf=../odin-rdf-parser
+          for target in darwin_arm64 darwin_amd64 linux_arm64 linux_amd64; do
+            echo "== odin check -target:$target"
+            for pkg in record record/ingest tests/ingest tests/readme; do
+              odin check "$pkg" -no-entry-point -vet -strict-style $COLL -target:"$target"
+            done
+            odin check record -no-entry-point -vet -strict-style $COLL -target:"$target" -define:RECORD_SCALE=true
+            odin check tool -vet -strict-style $COLL -target:"$target"
+          done
 
       # `make test` builds the CLI, runs the suite, and then runs the scale
       # measurement a second time optimized (`-define:RECORD_SCALE=true
